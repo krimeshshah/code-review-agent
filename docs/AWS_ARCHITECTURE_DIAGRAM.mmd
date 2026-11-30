@@ -1,0 +1,30 @@
+flowchart TB
+  GH[GitHub Pull Request] -->|pull_request event| WH[API Gateway + Lambda webhook]
+  WH -->|validated minimal event| Q[SQS + DLQ]
+  Q --> SF[Step Functions review orchestrator]
+  SF --> DDB[DynamoDB idempotency and review state]
+  SF --> S3[S3 immutable source snapshot]
+  SF --> AC[Amazon Bedrock AgentCore Runtime - HTTP]
+  AC --> SA[Strands code-review agent]
+  SA <--> BR[Amazon Bedrock model]
+  SA <-->|Streamable HTTP| GMCP[GitHub MCP endpoint]
+  SA <-->|Streamable HTTP| AMCP[Analysis MCP facade]
+  subgraph Hosting[Choose MCP endpoint hosting independently]
+    EKS[Private EKS namespace / internal ALB]
+    ACR[AgentCore Runtime - MCP protocol]
+  end
+  GMCP -. hosting choice .-> EKS
+  GMCP -. or .-> ACR
+  AMCP -. hosting choice .-> EKS
+  AMCP -. or .-> ACR
+  AMCP --> CTRL[Review worker controller]
+  CTRL --> JOB[Ephemeral EKS Job]
+  CTRL --> FARGATE[Alternative: ECS Fargate RunTask]
+  JOB --> SCAN[Static scanners / safe file reads]
+  FARGATE --> SCAN
+  SCAN --> S3
+  SA --> REPORT[Structured findings]
+  REPORT --> VALIDATE[SHA + schema + diff validation]
+  VALIDATE --> PUB[Separate PR publisher]
+  PUB --> GH
+  AC --> CW[CloudWatch / AgentCore Observability]

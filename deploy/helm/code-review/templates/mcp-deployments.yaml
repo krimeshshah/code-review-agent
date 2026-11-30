@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: github-mcp
+  namespace: {{ .Values.namespace }}
+spec:
+  replicas: {{ .Values.replicas.githubMcp }}
+  selector:
+    matchLabels: { app: github-mcp }
+  template:
+    metadata:
+      labels: { app: github-mcp }
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mcp
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "mcp_servers.github_server"]
+          ports: [{ name: http, containerPort: 8101 }]
+          env:
+            - { name: PORT, value: "8101" }
+            - name: MCP_AUTH_TOKEN
+              valueFrom: { secretKeyRef: { name: github-mcp-auth, key: token } }
+            - { name: GITHUB_API_URL, value: "https://api.github.com" }
+            - { name: GITHUB_ALLOWED_REPOS, valueFrom: { configMapKeyRef: { name: code-review-config, key: allowedRepos } } }
+            - name: GITHUB_APP_ID
+              valueFrom: { secretKeyRef: { name: github-app-config, key: app-id } }
+            - name: GITHUB_APP_INSTALLATION_ID
+              valueFrom: { secretKeyRef: { name: github-app-config, key: installation-id } }
+            - { name: GITHUB_APP_PRIVATE_KEY_FILE, value: "/run/secrets/github-app-private-key.pem" }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources: {{ toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: github-app-key, mountPath: /run/secrets, readOnly: true }
+          readinessProbe: { httpGet: { path: /health, port: http }, initialDelaySeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: http }, initialDelaySeconds: 15 }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 128Mi }
+        - name: github-app-key
+          secret:
+            secretName: github-app-private-key
+            items:
+              - key: private-key.pem
+                path: github-app-private-key.pem
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: github-mcp
+  namespace: {{ .Values.namespace }}
+spec:
+  type: ClusterIP
+  selector: { app: github-mcp }
+  ports: [{ name: http, port: 8101, targetPort: 8101 }]

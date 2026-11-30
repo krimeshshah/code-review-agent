@@ -1,0 +1,98 @@
+# Template: render ${REVIEW_ID}, ${IMAGE_URI}, ${WORKSPACE_PVC} in the trusted
+# review orchestrator. One Job + Service is created for each PR review.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: analysis-${REVIEW_ID}
+  namespace: code-review
+  labels:
+    app: analysis-worker
+    review-id: "${REVIEW_ID}"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        app: analysis-worker
+        review-id: "${REVIEW_ID}"
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: analysis-mcp
+          image: "${IMAGE_URI}"
+          command: ["python", "-m", "mcp_servers.analysis_server"]
+          ports:
+            - name: mcp
+              containerPort: 8102
+          env:
+            - name: PORT
+              value: "8102"
+            - name: REVIEW_WORKSPACE
+              value: "/workspace/repository"
+            - name: MCP_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: analysis-mcp-auth
+                  key: token
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+              ephemeral-storage: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+              ephemeral-storage: "4Gi"
+          volumeMounts:
+            - name: source
+              mountPath: /workspace/repository
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: mcp
+            initialDelaySeconds: 5
+      volumes:
+        - name: source
+          persistentVolumeClaim:
+            claimName: "${WORKSPACE_PVC}"
+            readOnly: true
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: analysis-${REVIEW_ID}
+  namespace: code-review
+  labels:
+    app: analysis-worker
+    review-id: "${REVIEW_ID}"
+spec:
+  type: ClusterIP
+  selector:
+    app: analysis-worker
+    review-id: "${REVIEW_ID}"
+  ports:
+    - name: mcp
+      port: 8102
+      targetPort: 8102

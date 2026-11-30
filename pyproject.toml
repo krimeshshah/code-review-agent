@@ -1,0 +1,13 @@
+[project]
+name = "strands-mcp-code-review-enterprise"
+version = "1.0.0"
+requires-python = ">=3.11"
+description = "Enterprise-isolated Strands + remote Streamable HTTP MCP code review platform"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

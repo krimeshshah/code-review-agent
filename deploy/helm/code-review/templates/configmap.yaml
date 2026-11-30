@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: code-review-config
+  namespace: {{ .Values.namespace }}
+data:
+  allowedRepos: "REPLACE_WITH_ORG/REPO"

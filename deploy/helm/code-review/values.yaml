@@ -1,0 +1,18 @@
+namespace: code-review
+image:
+  repository: REPLACE_WITH_ECR_URI
+  tag: "REPLACE_WITH_IMMUTABLE_TAG"
+  pullPolicy: IfNotPresent
+replicas:
+  githubMcp: 2
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+serviceAccount:
+  create: true
+  name: code-review
+  roleArn: ""
